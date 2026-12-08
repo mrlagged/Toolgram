@@ -80,12 +80,12 @@ jobs:
           path: dist
           github-token: ${{ github.token }}
           run-id: ${{ needs.apk.result == 'skipped' && '48054334949' || github.run_id }}
-      - name: Download first test build for certificate comparison
-        if: endsWith(github.event.head_commit.message, ' v0.1.0')
+      - name: Download previous build for certificate comparison
+        if: endsWith(github.event.head_commit.message, ' v0.1.0') || endsWith(github.event.head_commit.message, ' v0.1.1')
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 48040415814
+          run-id: ${{ endsWith(github.event.head_commit.message, ' v0.1.1') && '48054334949' || '48040415814' }}
           name: Toolgram-arm64-debug
           path: previous
       - name: Publish signed APK and checksum
@@ -103,6 +103,7 @@ jobs:
           (cd dist && sha256sum "$apk" > SHA256SUMS)
           echo "APK de depuração para Android ARM64. Segure o botão de envio na galeria ou na prévia da mídia para acessar as opções do Toolgram." > notes.md
           if [[ "$RELEASE_COMMIT" == "Publish built Toolgram v0.1.0" ]]; then echo "APK compilado do commit a74a201803c1b2ac95ca4bd066e32f44cfe18c61." >> notes.md; fi
+          if [[ "$tag" == "v0.1.1" ]]; then echo "Corrige o fechamento do aplicativo após enviar um sticker na prévia da galeria." >> notes.md; fi
           if [[ -f previous/Toolgram-arm64-debug.apk ]]; then
             signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
             fingerprint() {
@@ -115,9 +116,9 @@ jobs:
             if [[ -z "$old" || -z "$new" ]]; then
               echo "Comparação de certificados inconclusiva. A instalação sobre o primeiro APK depende da assinatura." >> notes.md
             elif [[ "$old" != "$new" ]]; then
-              echo "A assinatura difere do primeiro APK de teste. O Android não permite atualizar o aplicativo instalado com o outro certificado. Desinstalar o APK anterior apaga os dados locais, inclusive chats secretos." >> notes.md
+              echo "A assinatura difere do APK anterior. O Android não permite atualizar o aplicativo instalado com o outro certificado. Desinstalar o APK anterior apaga os dados locais, inclusive chats secretos." >> notes.md
             else
-              echo "O certificado de assinatura coincide com o primeiro APK de teste." >> notes.md
+              echo "O certificado de assinatura coincide com o APK anterior." >> notes.md
             fi
           fi
           gh release create "$tag" "dist/$apk" dist/SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$target" --title "Toolgram $tag" --notes-file notes.md

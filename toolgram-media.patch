@@ -1,5 +1,5 @@
 diff --git a/app/src/main/java/org/thunderdog/challegram/component/attach/MediaBottomGalleryController.java b/app/src/main/java/org/thunderdog/challegram/component/attach/MediaBottomGalleryController.java
-index 9ce8e37..8e7e734 100644
+index 9ce8e37..99e72b1 100644
 --- a/app/src/main/java/org/thunderdog/challegram/component/attach/MediaBottomGalleryController.java
 +++ b/app/src/main/java/org/thunderdog/challegram/component/attach/MediaBottomGalleryController.java
 @@ -41,6 +41,7 @@ import org.thunderdog.challegram.Log;
@@ -10,7 +10,7 @@ index 9ce8e37..8e7e734 100644
  import org.thunderdog.challegram.core.Media;
  import org.thunderdog.challegram.data.TD;
  import org.thunderdog.challegram.loader.ImageFile;
-@@ -506,24 +507,44 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
+@@ -506,24 +507,48 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
          }
        }
        int count = files != null ? files.size() : 0;
@@ -30,7 +30,7 @@ index 9ce8e37..8e7e734 100644
 -          );
 -        }
 +      if (count == 1 && files.get(0) instanceof ImageGalleryFile) {
-+        addStickerAction(view, hapticItems, (ImageGalleryFile) files.get(0), () -> {});
++        addStickerAction(view, hapticItems, (ImageGalleryFile) files.get(0), null);
 +      }
 +      Runnable sendOriginal = () -> mediaLayout.pickDateOrProceed((options, disableMarkdown) ->
 +        mediaLayout.sendPhotosOrVideos(view, adapter.getSelectedPhotosAndVideosAsList(true),
@@ -51,7 +51,7 @@ index 9ce8e37..8e7e734 100644
 +    }
 +  }
 +
-+  public void addStickerAction (View anchor, List<HapticMenuHelper.MenuItem> items, ImageGalleryFile image, Runnable onSent) {
++  public void addStickerAction (View anchor, List<HapticMenuHelper.MenuItem> items, ImageGalleryFile image, @Nullable Runnable closePreview) {
 +    MessagesController target = mediaLayout.getTarget();
 +    if (target == null || showingFoundImages || mediaLayout.needSpoiler() || image == null ||
 +        image.isVideo() || !image.canSendAsFile() || image.getFilePath() == null ||
@@ -61,8 +61,12 @@ index 9ce8e37..8e7e734 100644
 +      .setOnClickListener((v, parent, item) -> {
 +        mediaLayout.pickDateOrProceed((options, disableMarkdown) -> {
 +          if (target.sendGallerySticker(anchor, image, options)) {
-+            onSent.run();
-+            mediaLayout.hide(true);
++            if (closePreview != null) {
++              mediaLayout.forceHide();
++              closePreview.run();
++            } else {
++              mediaLayout.hide(true);
++            }
 +          }
 +        });
          return true;
@@ -71,6 +75,19 @@ index 9ce8e37..8e7e734 100644
    }
  
    @Override
+diff --git a/app/src/main/java/org/thunderdog/challegram/component/attach/MediaLayout.java b/app/src/main/java/org/thunderdog/challegram/component/attach/MediaLayout.java
+index 2bb7e91..7073ce2 100644
+--- a/app/src/main/java/org/thunderdog/challegram/component/attach/MediaLayout.java
++++ b/app/src/main/java/org/thunderdog/challegram/component/attach/MediaLayout.java
+@@ -964,7 +964,7 @@ public class MediaLayout extends FrameLayoutFix implements
+         }
+       }
+     };
+-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && hideCircular) {
++    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && hideCircular && sendButton != null) {
+       int cx = getMeasuredWidth() - (int) ((float) sendButton.getMeasuredWidth() * .5f);
+       int cy = getMeasuredHeight() - (int) ((float) sendButton.getMeasuredHeight() * .5f);
+       if (headerFactor != 0f) {
 diff --git a/app/src/main/java/org/thunderdog/challegram/core/MediaSendLabels.java b/app/src/main/java/org/thunderdog/challegram/core/MediaSendLabels.java
 new file mode 100644
 index 0000000..a0bc609

@@ -34,3 +34,7 @@ MediaSendLabels resolve os dois textos pelo idioma ativo do aplicativo, com vari
 No Android 11 ou superior, a geração da figurinha testa primeiro WebP sem perdas. Quando o arquivo ultrapassa 512 KiB, testa WebP com perdas a partir da qualidade 100 e reduz um ponto por tentativa até caber. Em versões anteriores usa o codificador WebP disponível no Android, também começando em 100. O limite de resolução permanece em 512 px. Imagens simples podem atingir sua melhor qualidade usando bem menos bytes.
 
 O README e a seção About apresentam o Toolgram. A primeira release pública distribui o APK de depuração ARM64 e seu SHA-256. O GitHub Actions compara o certificado do APK com o do primeiro build testado.
+
+## Toolgram 0.1.1
+
+Correção do encerramento ao enviar um sticker pela prévia, relatado no Galaxy M35 com Android 15. Depois que o controlador aceita o envio, a prévia fecha o painel de anexos sem animação e usa sua própria animação para voltar à conversa, como no envio normal por essa tela. O envio pela grade conserva o fechamento animado. MediaLayout usa a animação alternativa quando o botão necessário para centralizar o efeito circular está ausente.
