@@ -9,7 +9,11 @@ jobs:
   apk:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
+    env:
+      TERM: xterm
     steps:
+      - name: Make room for native dependencies on the temporary runner
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk /opt/ghc /usr/local/.ghcup
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
