@@ -1,0 +1,272 @@
+diff --git a/app/src/main/java/org/thunderdog/challegram/component/attach/MediaBottomGalleryController.java b/app/src/main/java/org/thunderdog/challegram/component/attach/MediaBottomGalleryController.java
+index 9ce8e37..45621db 100644
+--- a/app/src/main/java/org/thunderdog/challegram/component/attach/MediaBottomGalleryController.java
++++ b/app/src/main/java/org/thunderdog/challegram/component/attach/MediaBottomGalleryController.java
+@@ -506,6 +506,21 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
+         }
+       }
+       int count = files != null ? files.size() : 0;
++      MessagesController target = mediaLayout.getTarget();
++      if (target != null && !showingFoundImages && !mediaLayout.needSpoiler() && count == 1
++          && files.get(0) instanceof ImageGalleryFile) {
++        ImageGalleryFile image = (ImageGalleryFile) files.get(0);
++        if (!image.isVideo() && image.getFilePath() != null && Td.isEmpty(image.getCaption(false, false))) {
++          hapticItems.add(new HapticMenuHelper.MenuItem(R.id.btn_sendGallerySticker,
++            Lang.getString(R.string.SendGallerySticker), R.drawable.baseline_insert_drive_file_24)
++            .setOnClickListener((v, parent, item) -> {
++              mediaLayout.pickDateOrProceed((options, disableMarkdown) -> {
++                if (target.sendGallerySticker(view, image, options)) mediaLayout.hide(true);
++              });
++              return true;
++            }));
++        }
++      }
+       hapticItems.add(new HapticMenuHelper.MenuItem(R.id.btn_sendAsFile, count <= 1 ? Lang.getString(allVideo ? R.string.SendOriginal : R.string.SendAsFile) : Lang.plural(allVideo ? R.string.SendXOriginals : R.string.SendAsXFiles, count), R.drawable.baseline_insert_drive_file_24).setOnClickListener((view1, parentView, item) -> {
+         if (view1.getId() == R.id.btn_sendAsFile) {
+           // Restrictions are shown at the send button, the item goes with its menu
+diff --git a/app/src/main/java/org/thunderdog/challegram/filegen/TdlibFileGenerationManager.java b/app/src/main/java/org/thunderdog/challegram/filegen/TdlibFileGenerationManager.java
+index f7b9fbe..ff6a59f 100644
+--- a/app/src/main/java/org/thunderdog/challegram/filegen/TdlibFileGenerationManager.java
++++ b/app/src/main/java/org/thunderdog/challegram/filegen/TdlibFileGenerationManager.java
+@@ -135,6 +135,8 @@ public final class TdlibFileGenerationManager {
+     }
+   }
+ 
++  public static final String GALLERY_STICKER = "gallery-webp-v1:";
++  private static final int TASK_GALLERY_STICKER = 12;
+   private static final int TASK_GENERATE_PHOTO = 0;
+   private static final int TASK_GENERATE_THUMB = 1;
+   private static final int TASK_GENERATE_AVATAR = 3;
+@@ -203,6 +205,17 @@ public final class TdlibFileGenerationManager {
+         }
+         break;
+       }
++      case TASK_GALLERY_STICKER: {
++        GenerationInfo info = (GenerationInfo) msg.obj;
++        try {
++          writeGallerySticker(info);
++          finishGeneration(info);
++        } catch (IOException | RuntimeException e) {
++          Log.e("Could not convert gallery sticker", e);
++          failGeneration(info, ERROR_BAD_INPUT, "Could not convert image to WebP");
++        }
++        break;
++      }
+       case TASK_GENERATE_AVATAR: {
+         SimpleGenerationInfo info = (SimpleGenerationInfo) msg.obj;
+         try {
+@@ -438,7 +451,11 @@ public final class TdlibFileGenerationManager {
+     BaseThread targetQueue;
+     int targetMessage;
+ 
+-    if (conversion.startsWith(GenerationInfo.TYPE_AVATAR)) {
++    if (conversion.startsWith(GALLERY_STICKER)) {
++      task = new SimpleGenerationInfo(generationId, originalPath, destinationPath, conversion);
++      targetQueue = queue();
++      targetMessage = TASK_GALLERY_STICKER;
++    } else if (conversion.startsWith(GenerationInfo.TYPE_AVATAR)) {
+       task = new SimpleGenerationInfo(generationId, originalPath, destinationPath, conversion);
+       targetQueue = queue();
+       targetMessage = TASK_GENERATE_AVATAR;
+@@ -1149,6 +1166,56 @@ public final class TdlibFileGenerationManager {
+   private static final int COMPRESSION_LEVEL_LESS = 92;
+   private static final int COMPRESSION_LEVEL = Device.IS_SAMSUNG ? 92 : 89;
+ 
++  private static void writeGallerySticker (GenerationInfo info) throws IOException {
++    final int side = 512;
++    String path = info.getOriginalPath();
++    BitmapFactory.Options opts = new BitmapFactory.Options();
++    opts.inJustDecodeBounds = true;
++    ImageReader.decodeFile(path, opts);
++    if (opts.outWidth <= 0 || opts.outHeight <= 0) throw new IOException("Invalid image");
++    int longest = Math.max(opts.outWidth, opts.outHeight);
++    opts.inSampleSize = 1;
++    while (longest / opts.inSampleSize >= 2 * side) opts.inSampleSize *= 2;
++    opts.inJustDecodeBounds = false;
++    opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
++    Bitmap decoded = ImageReader.decodeFile(path, opts);
++    if (decoded == null) throw new IOException("Image is unreadable");
++    Bitmap result = null;
++    try {
++      result = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888);
++      Canvas canvas = new Canvas(result);
++      canvas.translate(side / 2f, side / 2f);
++      float scale = (float) side / Math.max(decoded.getWidth(), decoded.getHeight());
++      canvas.scale(scale, scale);
++      // EXIF transforms around the image center, including mirrored orientations.
++      switch (U.getExifOrientation(path)) {
++        case 2: canvas.scale(-1, 1); break;
++        case 3: canvas.rotate(180); break;
++        case 4: canvas.scale(1, -1); break;
++        case 5: canvas.rotate(90); canvas.scale(1, -1); break;
++        case 6: canvas.rotate(90); break;
++        case 7: canvas.rotate(90); canvas.scale(-1, 1); break;
++        case 8: canvas.rotate(270); break;
++      }
++      decoded.setDensity(Bitmap.DENSITY_NONE);
++      canvas.drawBitmap(decoded, -decoded.getWidth() / 2f, -decoded.getHeight() / 2f,
++        new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
++      Bitmap.CompressFormat format = Build.VERSION.SDK_INT >= 30 ?
++        Bitmap.CompressFormat.WEBP_LOSSY : Bitmap.CompressFormat.WEBP;
++      File outFile = new File(info.getDestinationPath());
++      for (int quality : new int[] {95, 80, 60, 40, 20}) {
++        try (FileOutputStream out = new FileOutputStream(outFile)) {
++          if (!result.compress(format, quality, out)) throw new IOException("WebP encoding failed");
++        }
++        if (outFile.length() <= 512 * 1024) return;
++      }
++      throw new IOException("Sticker exceeds size limit");
++    } finally {
++      decoded.recycle();
++      if (result != null) result.recycle();
++    }
++  }
++
+   private void generateAvatar (SimpleGenerationInfo info) throws Throwable {
+     final String originalPath = info.getOriginalPath();
+     final int maxSize = 640;
+diff --git a/app/src/main/java/org/thunderdog/challegram/loader/ImageGalleryFile.java b/app/src/main/java/org/thunderdog/challegram/loader/ImageGalleryFile.java
+index ed6859d..c350999 100644
+--- a/app/src/main/java/org/thunderdog/challegram/loader/ImageGalleryFile.java
++++ b/app/src/main/java/org/thunderdog/challegram/loader/ImageGalleryFile.java
+@@ -230,7 +230,7 @@ public class ImageGalleryFile extends ImageFile implements Comparable<ImageGalle
+     if (getSelfDestructType() != null)
+       return false;
+     if (isVideo()) {
+-      return VideoGenerationInfo.canSendInOriginalQuality(this);
++      return VideoGenerationInfo.isEmpty(this) && PhotoGenerationInfo.isEmpty(this);
+     } else {
+       return PhotoGenerationInfo.isEmpty(this);
+     }
+diff --git a/app/src/main/java/org/thunderdog/challegram/ui/MessagesController.java b/app/src/main/java/org/thunderdog/challegram/ui/MessagesController.java
+index b005d29..c1670d0 100644
+--- a/app/src/main/java/org/thunderdog/challegram/ui/MessagesController.java
++++ b/app/src/main/java/org/thunderdog/challegram/ui/MessagesController.java
+@@ -145,7 +145,9 @@ import org.thunderdog.challegram.data.TGMessageSticker;
+ import org.thunderdog.challegram.data.TGSwitchInline;
+ import org.thunderdog.challegram.data.TGUser;
+ import org.thunderdog.challegram.data.ThreadInfo;
++import org.thunderdog.challegram.filegen.GenerationInfo;
+ import org.thunderdog.challegram.filegen.PhotoGenerationInfo;
++import org.thunderdog.challegram.filegen.TdlibFileGenerationManager;
+ import org.thunderdog.challegram.filegen.VideoGenerationInfo;
+ import org.thunderdog.challegram.helper.BotHelper;
+ import org.thunderdog.challegram.helper.FoundUrls;
+@@ -258,6 +260,9 @@ import org.thunderdog.challegram.widget.WallpaperParametersView;
+ import org.thunderdog.challegram.widget.rtl.RtlViewPager;
+ 
+ import java.io.File;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.io.InputStream;
+ import java.util.ArrayList;
+ import java.util.Arrays;
+ import java.util.Calendar;
+@@ -10780,6 +10785,65 @@ public class MessagesController extends ViewController<MessagesController.Argume
+     }
+   }
+ 
++  private static File originalVideoFile (String path) throws IOException {
++    if (!path.startsWith("content://")) {
++      File file = new File(path);
++      if (!file.isFile() || !file.canRead()) throw new IOException("Video is unavailable");
++      return file;
++    }
++    android.content.Context context = UI.getContext();
++    Uri uri = Uri.parse(path);
++    String mime = context.getContentResolver().getType(uri);
++    String ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
++    File local = File.createTempFile("tgx-original-", ext == null ? ".video" : "." + ext, context.getCacheDir());
++    try (InputStream in = context.getContentResolver().openInputStream(uri);
++         FileOutputStream out = new FileOutputStream(local)) {
++      if (in == null) throw new IOException("Video provider is unavailable");
++      byte[] buffer = new byte[65536];
++      int count;
++      while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
++    } catch (IOException | RuntimeException e) {
++      local.delete();
++      throw e;
++    }
++    return local;
++  }
++
++  private TdApi.InputMessageVideo originalVideo (ImageGalleryFile file, boolean disableMarkdown,
++                                                 boolean above, boolean spoiler, boolean secret) throws IOException {
++    File local = originalVideoFile(file.getFilePath());
++    MediaMetadataRetriever r = null;
++    try {
++      r = U.openRetriever(local.getAbsolutePath());
++      int w = Integer.parseInt(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
++      int h = Integer.parseInt(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
++      long ms = Long.parseLong(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
++      if (w <= 0 || h <= 0 || ms < 0) throw new IOException("Invalid video metadata");
++      String rotation = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
++      boolean swap = "90".equals(rotation) || "270".equals(rotation);
++      TdApi.InputVideo video = new TdApi.InputVideo(new TdApi.InputFileLocal(local.getAbsolutePath()),
++        null, null, 0, null, (int) Math.min(Integer.MAX_VALUE, ms / 1000),
++        swap ? h : w, swap ? w : h, true);
++      return tdlib.filegen().createThumbnail(new TdApi.InputMessageVideo(video,
++        file.getCaption(true, !disableMarkdown), above, file.getSelfDestructType(), spoiler), secret);
++    } catch (IOException | RuntimeException e) {
++      if (file.getFilePath().startsWith("content://")) local.delete();
++      throw e;
++    } finally {
++      U.closeRetriever(r);
++    }
++  }
++
++  public boolean sendGallerySticker (View anchor, ImageGalleryFile image, TdApi.MessageSendOptions options) {
++    return sendContent(anchor, RightId.SEND_OTHER_MESSAGES, R.string.ChatDisabledStickers,
++      R.string.ChatRestrictedStickers, R.string.ChatRestrictedStickersUntil, true, options, () -> {
++        TdApi.InputFile sticker = new TdApi.InputFileGenerated(image.getFilePath(),
++          TdlibFileGenerationManager.GALLERY_STICKER +
++            GenerationInfo.randomStamp(), 0);
++        return new TdApi.InputMessageSticker(new TdApi.InputSticker(sticker, null, 512, 512), null);
++      });
++  }
++
+   public boolean sendPhotosAndVideosCompressed (final ImageGalleryFile[] files, final boolean needGroupMedia, final TdApi.MessageSendOptions modifiedSendOptions, boolean disableMarkdown, boolean asFiles, boolean showCaptionAboveMedia, boolean hasSpoiler) {
+     if (files == null || files.length == 0) {
+       return false;
+@@ -10806,7 +10870,15 @@ public class MessagesController extends ViewController<MessagesController.Argume
+         if (file.getSelfDestructType() != null && asFiles)
+           throw new IllegalArgumentException();
+         TdApi.InputMessageContent content;
+-        if (file.isVideo()) {
++        if (file.isVideo() && asFiles && file.canSendAsFile()) {
++          try {
++            content = originalVideo(file, disableMarkdown, showCaptionAboveMedia, hasSpoiler, isSecretChat);
++          } catch (IOException | RuntimeException e) {
++            Log.e("Could not prepare original video", e);
++            UI.post(() -> UI.showToast(R.string.OriginalVideoReadError, Toast.LENGTH_LONG));
++            return;
++          }
++        } else if (file.isVideo()) {
+           boolean sendAsAnimation = file.shouldMuteVideo();
+           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
+             MediaMetadataRetriever retriever = null;
+diff --git a/app/src/main/res/values/ids.xml b/app/src/main/res/values/ids.xml
+index b0c88b6..59c227b 100644
+--- a/app/src/main/res/values/ids.xml
++++ b/app/src/main/res/values/ids.xml
+@@ -791,6 +791,7 @@
+   <item type="id" name="btn_openSendersMenu" />
+   <item type="id" name="btn_setMsgSender" />
+   <item type="id" name="btn_sendNoSound" />
++  <item type="id" name="btn_sendGallerySticker" />
+   <item type="id" name="btn_sendAsFile" />
+   <item type="id" name="btn_foregroundSync" />
+ 
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index f97b571..b476901 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -4587,6 +4587,8 @@
+   <string name="SendAsXFiles_one">Send as %1$s file</string>
+   <string name="SendAsXFiles_other">Send as %1$s files</string>
+ 
++  <string name="SendGallerySticker">Send as sticker</string>
++  <string name="OriginalVideoReadError">Could not read the original video.</string>
+   <string name="SendOriginal">Send original</string>
+   <string name="SendXOriginals_one">Send %1$s original</string>
+   <string name="SendXOriginals_other">Send %1$s originals</string>
