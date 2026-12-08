@@ -38,3 +38,9 @@ O README e a seção About apresentam o Toolgram. A primeira release pública di
 ## Toolgram 0.1.1
 
 Correção do encerramento ao enviar um sticker pela prévia, relatado no Galaxy M35 com Android 15. Depois que o controlador aceita o envio, a prévia fecha o painel de anexos sem animação e usa sua própria animação para voltar à conversa, como no envio normal por essa tela. O envio pela grade conserva o fechamento animado. MediaLayout usa a animação alternativa quando o botão necessário para centralizar o efeito circular está ausente.
+
+## Toolgram 0.1.2
+
+A ação Enviar como Sticker preserva a resolução e a proporção da imagem. WebP estático sem rotação pendente é copiado byte a byte. Outros formatos são decodificados na resolução original, orientados por EXIF e gravados em WebP sem perdas. O APK distribuído usa o codificador do Android 13 ou superior. Em builds legados anteriores ao Android 10, apenas a cópia direta de WebP estático está disponível.
+
+Removidos o quadro transparente de 512 × 512, a redução de qualidade e o teto local de 512 KiB. A mensagem informa as dimensões visuais da galeria para aproveitar o alinhamento à direita já usado no chat para stickers enviados. Margens que já fazem parte da imagem são preservadas. A TDLib pode apresentar stickers grandes recebidos em chats secretos como documentos. A alteração afeta os novos envios.

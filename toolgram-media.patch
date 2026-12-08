@@ -201,7 +201,7 @@ index 0000000..a0bc609
 +  }
 +}
 diff --git a/app/src/main/java/org/thunderdog/challegram/filegen/TdlibFileGenerationManager.java b/app/src/main/java/org/thunderdog/challegram/filegen/TdlibFileGenerationManager.java
-index f7b9fbe..a7a568f 100644
+index f7b9fbe..adc0795 100644
 --- a/app/src/main/java/org/thunderdog/challegram/filegen/TdlibFileGenerationManager.java
 +++ b/app/src/main/java/org/thunderdog/challegram/filegen/TdlibFileGenerationManager.java
 @@ -135,6 +135,8 @@ public final class TdlibFileGenerationManager {
@@ -222,7 +222,7 @@ index f7b9fbe..a7a568f 100644
 +        try {
 +          writeGallerySticker(info);
 +          finishGeneration(info);
-+        } catch (IOException | RuntimeException e) {
++        } catch (Throwable e) {
 +          Log.e("Could not convert gallery sticker", e);
 +          failGeneration(info, ERROR_BAD_INPUT, "Could not convert image to WebP");
 +        }
@@ -244,64 +244,61 @@ index f7b9fbe..a7a568f 100644
        task = new SimpleGenerationInfo(generationId, originalPath, destinationPath, conversion);
        targetQueue = queue();
        targetMessage = TASK_GENERATE_AVATAR;
-@@ -1149,6 +1166,62 @@ public final class TdlibFileGenerationManager {
+@@ -1149,6 +1166,59 @@ public final class TdlibFileGenerationManager {
    private static final int COMPRESSION_LEVEL_LESS = 92;
    private static final int COMPRESSION_LEVEL = Device.IS_SAMSUNG ? 92 : 89;
  
-+  private static void writeGallerySticker (GenerationInfo info) throws IOException {
-+    final int side = 512;
++  private static void writeGallerySticker (GenerationInfo info) throws Throwable {
 +    String path = info.getOriginalPath();
-+    BitmapFactory.Options opts = new BitmapFactory.Options();
-+    opts.inJustDecodeBounds = true;
-+    ImageReader.decodeFile(path, opts);
-+    if (opts.outWidth <= 0 || opts.outHeight <= 0) throw new IOException("Invalid image");
-+    int longest = Math.max(opts.outWidth, opts.outHeight);
-+    opts.inSampleSize = 1;
-+    while (longest / opts.inSampleSize >= 2 * side) opts.inSampleSize *= 2;
-+    opts.inJustDecodeBounds = false;
-+    opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
-+    Bitmap decoded = ImageReader.decodeFile(path, opts);
++    int orientation = U.getExifOrientation(path);
++    if (orientation <= 1 && copyStaticWebp(path, info.getDestinationPath())) return;
++    if (Build.VERSION.SDK_INT < 29) throw new IOException("Lossless WebP encoding requires Android 10");
++
++    BitmapFactory.Options options = new BitmapFactory.Options();
++    options.inPreferredConfig = Bitmap.Config.ARGB_8888;
++    Bitmap decoded = ImageReader.decodeFile(path, options);
 +    if (decoded == null) throw new IOException("Image is unreadable");
-+    Bitmap result = null;
-+    try {
-+      result = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888);
-+      Canvas canvas = new Canvas(result);
-+      canvas.translate(side / 2f, side / 2f);
-+      float scale = (float) side / Math.max(decoded.getWidth(), decoded.getHeight());
-+      canvas.scale(scale, scale);
-+      // EXIF transforms around the image center, including mirrored orientations.
-+      switch (U.getExifOrientation(path)) {
-+        case 2: canvas.scale(-1, 1); break;
-+        case 3: canvas.rotate(180); break;
-+        case 4: canvas.scale(1, -1); break;
-+        case 5: canvas.rotate(90); canvas.scale(1, -1); break;
-+        case 6: canvas.rotate(90); break;
-+        case 7: canvas.rotate(90); canvas.scale(-1, 1); break;
-+        case 8: canvas.rotate(270); break;
++    Bitmap oriented = decoded;
++    try (FileOutputStream out = new FileOutputStream(info.getDestinationPath())) {
++      int width = decoded.getWidth();
++      int height = decoded.getHeight();
++      Matrix transform = U.exifMatrix(width, height, orientation);
++      if (transform != null) {
++        oriented = Bitmap.createBitmap(decoded, 0, 0, width, height, transform, false);
 +      }
-+      decoded.setDensity(Bitmap.DENSITY_NONE);
-+      canvas.drawBitmap(decoded, -decoded.getWidth() / 2f, -decoded.getHeight() / 2f,
-+        new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
-+      File outFile = new File(info.getDestinationPath());
-+      if (Build.VERSION.SDK_INT >= 30 &&
-+          writeStickerWebp(result, outFile, Bitmap.CompressFormat.WEBP_LOSSLESS, 100)) return;
++      // On Android 10 only, WEBP at quality 100 selects the lossless encoder.
 +      Bitmap.CompressFormat format = Build.VERSION.SDK_INT >= 30 ?
-+        Bitmap.CompressFormat.WEBP_LOSSY : Bitmap.CompressFormat.WEBP;
-+      for (int quality = 100; quality >= 0; quality--) {
-+        if (writeStickerWebp(result, outFile, format, quality)) return;
-+      }
-+      throw new IOException("Sticker exceeds size limit");
++        Bitmap.CompressFormat.WEBP_LOSSLESS : Bitmap.CompressFormat.WEBP;
++      if (!oriented.compress(format, 100, out)) throw new IOException("Lossless WebP encoding failed");
 +    } finally {
++      if (oriented != decoded) oriented.recycle();
 +      decoded.recycle();
-+      if (result != null) result.recycle();
 +    }
 +  }
 +
-+  private static boolean writeStickerWebp (Bitmap bitmap, File file, Bitmap.CompressFormat format, int quality) throws IOException {
-+    try (FileOutputStream out = new FileOutputStream(file)) {
-+      if (!bitmap.compress(format, quality, out)) throw new IOException("WebP encoding failed");
++  private static boolean copyStaticWebp (String source, String destination) throws Throwable {
++    try (InputStream in = U.openInputStream(source)) {
++      if (in == null) throw new IOException("Image is unreadable");
++      // RIFF size, WEBP signature, first chunk type and its flags (VP8X).
++      byte[] header = new byte[21];
++      for (int offset = 0; offset < header.length; ) {
++        int count = in.read(header, offset, header.length - offset);
++        if (count < 0) return false;
++        offset += count;
++      }
++      if (header[0] != 'R' || header[1] != 'I' || header[2] != 'F' || header[3] != 'F' ||
++          header[8] != 'W' || header[9] != 'E' || header[10] != 'B' || header[11] != 'P' ||
++          header[12] != 'V' || header[13] != 'P' || header[14] != '8') return false;
++      if (header[15] != ' ' && header[15] != 'L' &&
++          !(header[15] == 'X' && (header[20] & 2) == 0)) return false;
++      try (FileOutputStream out = new FileOutputStream(destination)) {
++        out.write(header);
++        byte[] buffer = new byte[32768];
++        int count;
++        while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
++      }
++      return true;
 +    }
-+    return file.length() <= 512 * 1024;
 +  }
 +
    private void generateAvatar (SimpleGenerationInfo info) throws Throwable {
@@ -406,7 +403,7 @@ index 1f920bb..68a4fec 100644
          if (chat != null && chat.messageSenderId != null) {
            hapticItems.add(0, MediaLayout.createHapticSenderItem(tdlib, chat).setOnClickListener((view, parentView, item) -> {
 diff --git a/app/src/main/java/org/thunderdog/challegram/ui/MessagesController.java b/app/src/main/java/org/thunderdog/challegram/ui/MessagesController.java
-index b005d29..c1670d0 100644
+index b005d29..d26db7f 100644
 --- a/app/src/main/java/org/thunderdog/challegram/ui/MessagesController.java
 +++ b/app/src/main/java/org/thunderdog/challegram/ui/MessagesController.java
 @@ -145,7 +145,9 @@ import org.thunderdog.challegram.data.TGMessageSticker;
@@ -488,7 +485,7 @@ index b005d29..c1670d0 100644
 +        TdApi.InputFile sticker = new TdApi.InputFileGenerated(image.getFilePath(),
 +          TdlibFileGenerationManager.GALLERY_STICKER +
 +            GenerationInfo.randomStamp(), 0);
-+        return new TdApi.InputMessageSticker(new TdApi.InputSticker(sticker, null, 512, 512), null);
++        return new TdApi.InputMessageSticker(new TdApi.InputSticker(sticker, null, image.getWidth(), image.getHeight()), null);
 +      });
 +  }
 +

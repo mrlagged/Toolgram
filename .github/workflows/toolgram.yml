@@ -104,6 +104,9 @@ jobs:
           echo "APK de depuração para Android ARM64. Segure o botão de envio na galeria ou na prévia da mídia para acessar as opções do Toolgram." > notes.md
           if [[ "$RELEASE_COMMIT" == "Publish built Toolgram v0.1.0" ]]; then echo "APK compilado do commit a74a201803c1b2ac95ca4bd066e32f44cfe18c61." >> notes.md; fi
           if [[ "$tag" == "v0.1.1" ]]; then echo "Corrige o fechamento do aplicativo após enviar um sticker na prévia da galeria." >> notes.md; fi
+          if [[ "$tag" == "v0.1.2" ]]; then
+            echo "Stickers da galeria em resolução original e WebP sem perdas, com a proporção correta e sem margem acrescentada. O certificado de depuração é gerado no runner e pode impedir a atualização sobre o APK anterior." >> notes.md
+          fi
           if [[ -f previous/Toolgram-arm64-debug.apk ]]; then
             signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
             fingerprint() {
