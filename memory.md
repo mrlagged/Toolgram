@@ -20,3 +20,7 @@ Os caminhos Java são relativos a `app/src/main/java/org/thunderdog/challegram/`
 `.github/workflows/toolgram.yml` gera um APK de depuração para ARM64 pelo GitHub Actions, verifica a assinatura e disponibiliza o APK com seu SHA-256. O workflow usa as versões do arquivo version.properties. Para configurar credenciais próprias, defina os secrets TELEGRAM_API_ID e TELEGRAM_API_HASH em conjunto. Na ausência de ambos, Gradle usa os valores de exemplo do upstream para o build experimental. A assinatura de depuração do runner pode variar entre execuções.
 
 A aba Actions registra o resultado de cada tentativa. Para testar em aparelho, compare o SHA-256 de um vídeo enviado com o original e confira orientação vertical, vídeo silencioso e transparência da figurinha no cliente destinatário.
+
+## Primeira compilação confirmada
+
+A execução inicial parou em `tput` durante o setup do Rust. O workflow passou a definir `TERM=xterm` e liberar espaço no runner temporário para as dependências nativas. A [execução 48040415814](https://github.com/mrlagged/Toolgram/actions/runs/48040415814), no commit `7364ab47`, compilou com sucesso, verificou a assinatura via apksigner e publicou o [artefato ARM64](https://github.com/mrlagged/Toolgram/actions/runs/48040415814/artifacts/16158199089) com o APK e SHA256SUMS. Os testes de envio e recepção em aparelho continuam pendentes.
