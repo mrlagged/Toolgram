@@ -1,0 +1,63 @@
+name: Toolgram Android
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          lfs: true
+      - name: Prepare source
+        run: |
+          git apply --check toolgram-media.patch
+          git apply toolgram-media.patch
+          git submodule update --init --recursive --depth 1 --jobs 4
+          git submodule foreach --recursive 'git lfs pull'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install Android and Rust toolchains
+        run: |
+          prop() { scripts/read-property.sh version.properties "version.$1"; }
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;$(prop sdk_package)" "build-tools;$(prop build_tools)" "ndk;$(prop ndk_primary)" "cmake;$(prop cmake)"
+          scripts/setup-rust.sh
+      - name: Configure debug build
+        env:
+          API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          umask 077
+          {
+            echo "sdk.dir=$ANDROID_HOME"
+            echo "rust.dir=$(rustup show home)"
+            echo "app.id=org.example.toolgram"
+            echo "app.name=Toolgram"
+            echo "app.disable_signing=true"
+            if [[ -n "$API_ID" || -n "$API_HASH" ]]; then
+              [[ "$API_ID" =~ ^[0-9]+$ && "$API_HASH" =~ ^[a-fA-F0-9]{32}$ ]] || exit 1
+              echo "telegram.api_id=$API_ID"
+              echo "telegram.api_hash=$API_HASH"
+            fi
+          } > local.properties
+      - name: Build and check ARM64 APK
+        run: |
+          ./gradlew --no-daemon --max-workers=2 :app:validateGitSetup :app:assembleLatestDebug -Pabi=arm64
+          mkdir -p dist
+          mapfile -t apks < <(find app/build/outputs/apk -name '*.apk')
+          [[ ${#apks[@]} == 1 ]]
+          cp "${apks[0]}" dist/Toolgram-arm64-debug.apk
+          "$ANDROID_HOME/build-tools/$(scripts/read-property.sh version.properties version.build_tools)/apksigner" verify dist/Toolgram-arm64-debug.apk
+          (cd dist && sha256sum *.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Toolgram-arm64-debug
+          path: dist/
+          if-no-files-found: error
