@@ -1,38 +1,197 @@
 diff --git a/app/src/main/java/org/thunderdog/challegram/component/attach/MediaBottomGalleryController.java b/app/src/main/java/org/thunderdog/challegram/component/attach/MediaBottomGalleryController.java
-index 9ce8e37..45621db 100644
+index 9ce8e37..8e7e734 100644
 --- a/app/src/main/java/org/thunderdog/challegram/component/attach/MediaBottomGalleryController.java
 +++ b/app/src/main/java/org/thunderdog/challegram/component/attach/MediaBottomGalleryController.java
-@@ -506,6 +506,21 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
+@@ -41,6 +41,7 @@ import org.thunderdog.challegram.Log;
+ import org.thunderdog.challegram.R;
+ import org.thunderdog.challegram.component.chat.CircleCounterBadgeView;
+ import org.thunderdog.challegram.core.Lang;
++import org.thunderdog.challegram.core.MediaSendLabels;
+ import org.thunderdog.challegram.core.Media;
+ import org.thunderdog.challegram.data.TD;
+ import org.thunderdog.challegram.loader.ImageFile;
+@@ -506,24 +507,44 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
          }
        }
        int count = files != null ? files.size() : 0;
-+      MessagesController target = mediaLayout.getTarget();
-+      if (target != null && !showingFoundImages && !mediaLayout.needSpoiler() && count == 1
-+          && files.get(0) instanceof ImageGalleryFile) {
-+        ImageGalleryFile image = (ImageGalleryFile) files.get(0);
-+        if (!image.isVideo() && image.getFilePath() != null && Td.isEmpty(image.getCaption(false, false))) {
-+          hapticItems.add(new HapticMenuHelper.MenuItem(R.id.btn_sendGallerySticker,
-+            Lang.getString(R.string.SendGallerySticker), R.drawable.baseline_insert_drive_file_24)
-+            .setOnClickListener((v, parent, item) -> {
-+              mediaLayout.pickDateOrProceed((options, disableMarkdown) -> {
-+                if (target.sendGallerySticker(view, image, options)) mediaLayout.hide(true);
-+              });
-+              return true;
-+            }));
-+        }
+-      hapticItems.add(new HapticMenuHelper.MenuItem(R.id.btn_sendAsFile, count <= 1 ? Lang.getString(allVideo ? R.string.SendOriginal : R.string.SendAsFile) : Lang.plural(allVideo ? R.string.SendXOriginals : R.string.SendAsXFiles, count), R.drawable.baseline_insert_drive_file_24).setOnClickListener((view1, parentView, item) -> {
+-        if (view1.getId() == R.id.btn_sendAsFile) {
+-          // Restrictions are shown at the send button, the item goes with its menu
+-          mediaLayout.pickDateOrProceed((sendOptions, disableMarkdown) ->
+-            mediaLayout.sendPhotosOrVideos(
+-              view,
+-              adapter.getSelectedPhotosAndVideosAsList(true),
+-              showingFoundImages,
+-              sendOptions,
+-              disableMarkdown,
+-              true,
+-              false
+-            )
+-          );
+-        }
++      if (count == 1 && files.get(0) instanceof ImageGalleryFile) {
++        addStickerAction(view, hapticItems, (ImageGalleryFile) files.get(0), () -> {});
 +      }
-       hapticItems.add(new HapticMenuHelper.MenuItem(R.id.btn_sendAsFile, count <= 1 ? Lang.getString(allVideo ? R.string.SendOriginal : R.string.SendAsFile) : Lang.plural(allVideo ? R.string.SendXOriginals : R.string.SendAsXFiles, count), R.drawable.baseline_insert_drive_file_24).setOnClickListener((view1, parentView, item) -> {
-         if (view1.getId() == R.id.btn_sendAsFile) {
-           // Restrictions are shown at the send button, the item goes with its menu
++      Runnable sendOriginal = () -> mediaLayout.pickDateOrProceed((options, disableMarkdown) ->
++        mediaLayout.sendPhotosOrVideos(view, adapter.getSelectedPhotosAndVideosAsList(true),
++          showingFoundImages, options, disableMarkdown, true, false));
++      hapticItems.add(new HapticMenuHelper.MenuItem(R.id.btn_sendUncompressed, MediaSendLabels.original(),
++        R.drawable.baseline_insert_drive_file_24).setOnClickListener((v, parent, item) -> {
++          sendOriginal.run();
++          return true;
++        }));
++      if (!allVideo) {
++        hapticItems.add(new HapticMenuHelper.MenuItem(R.id.btn_sendAsFile,
++          count <= 1 ? Lang.getString(R.string.SendAsFile) : Lang.plural(R.string.SendAsXFiles, count),
++          R.drawable.baseline_insert_drive_file_24).setOnClickListener((v, parent, item) -> {
++            sendOriginal.run();
++            return true;
++          }));
++      }
++    }
++  }
++
++  public void addStickerAction (View anchor, List<HapticMenuHelper.MenuItem> items, ImageGalleryFile image, Runnable onSent) {
++    MessagesController target = mediaLayout.getTarget();
++    if (target == null || showingFoundImages || mediaLayout.needSpoiler() || image == null ||
++        image.isVideo() || !image.canSendAsFile() || image.getFilePath() == null ||
++        !Td.isEmpty(image.getCaption(false, false))) return;
++    items.add(new HapticMenuHelper.MenuItem(R.id.btn_sendGallerySticker,
++      MediaSendLabels.sticker(), R.drawable.deproko_baseline_insert_sticker_24)
++      .setOnClickListener((v, parent, item) -> {
++        mediaLayout.pickDateOrProceed((options, disableMarkdown) -> {
++          if (target.sendGallerySticker(anchor, image, options)) {
++            onSent.run();
++            mediaLayout.hide(true);
++          }
++        });
+         return true;
+       }));
+-    }
+   }
+ 
+   @Override
+diff --git a/app/src/main/java/org/thunderdog/challegram/core/MediaSendLabels.java b/app/src/main/java/org/thunderdog/challegram/core/MediaSendLabels.java
+new file mode 100644
+index 0000000..a0bc609
+--- /dev/null
++++ b/app/src/main/java/org/thunderdog/challegram/core/MediaSendLabels.java
+@@ -0,0 +1,106 @@
++package org.thunderdog.challegram.core;
++
++import java.util.Locale;
++
++/** Labels for fork-specific actions in the selected in-app language pack. */
++public final class MediaSendLabels {
++  private MediaSendLabels () {}
++
++  public static String original () { return label(false); }
++  public static String sticker () { return label(true); }
++
++  private static String label (boolean sticker) {
++    String label = lookup(Lang.packId(), sticker);
++    if (label == null) label = lookup(Lang.basePackId(), sticker);
++    if (label == null) label = lookup(Lang.normalizeLanguageCode(Lang.packId()), sticker);
++    return label != null ? label : lookup("en", sticker);
++  }
++
++  private static String lookup (String pack, boolean sticker) {
++    if (pack == null) return null;
++    String code = pack.toLowerCase(Locale.ROOT).replace('_', '-');
++    if (code.equals("zh-tw") || code.equals("zh-hk") || code.startsWith("zh-hant")) code = "zh-hant";
++    else if (code.contains("-")) code = code.substring(0, code.indexOf('-'));
++    switch (code) {
++      case "en": return sticker ? "Send as sticker" : "Send without compression";
++      case "af": return sticker ? "Stuur as plakker" : "Stuur sonder kompressie";
++      case "sq": return sticker ? "Dërgo si ngjitëse" : "Dërgo pa kompresim";
++      case "am": return sticker ? "እንደ ስቲከር ላክ" : "ሳይጨመቅ ላክ";
++      case "ar": return sticker ? "إرسال كملصق" : "إرسال بدون ضغط";
++      case "hy": return sticker ? "Ուղարկել որպես կպչուկ" : "Ուղարկել առանց սեղմման";
++      case "az": return sticker ? "Stiker kimi göndər" : "Sıxılmadan göndər";
++      case "eu": return sticker ? "Bidali eranskailu gisa" : "Bidali konprimitu gabe";
++      case "be": return sticker ? "Адправіць як стыкер" : "Адправіць без сціскання";
++      case "bn": return sticker ? "স্টিকার হিসেবে পাঠান" : "কম্প্রেশন ছাড়া পাঠান";
++      case "bs": return sticker ? "Pošalji kao naljepnicu" : "Pošalji bez kompresije";
++      case "bg": return sticker ? "Изпращане като стикер" : "Изпращане без компресия";
++      case "my": return sticker ? "စတစ်ကာအဖြစ် ပို့ရန်" : "မချုံ့ဘဲ ပို့ရန်";
++      case "ca": return sticker ? "Envia com a adhesiu" : "Envia sense compressió";
++      case "zh": return sticker ? "作为贴纸发送" : "不压缩发送";
++      case "zh-hant": return sticker ? "以貼圖傳送" : "不壓縮傳送";
++      case "hr": return sticker ? "Pošalji kao naljepnicu" : "Pošalji bez kompresije";
++      case "cs": return sticker ? "Odeslat jako nálepku" : "Odeslat bez komprese";
++      case "da": return sticker ? "Send som klistermærke" : "Send uden komprimering";
++      case "nl": return sticker ? "Versturen als sticker" : "Versturen zonder compressie";
++      case "eo": return sticker ? "Sendi kiel glumarkon" : "Sendi sen kunpremo";
++      case "et": return sticker ? "Saada kleebisena" : "Saada tihendamata";
++      case "tl":
++      case "fil": return sticker ? "Ipadala bilang sticker" : "Ipadala nang walang compression";
++      case "fi": return sticker ? "Lähetä tarrana" : "Lähetä pakkaamatta";
++      case "fr": return sticker ? "Envoyer comme autocollant" : "Envoyer sans compression";
++      case "gl": return sticker ? "Enviar como adhesivo" : "Enviar sen compresión";
++      case "ka": return sticker ? "სტიკერად გაგზავნა" : "შეკუმშვის გარეშე გაგზავნა";
++      case "de": return sticker ? "Als Sticker senden" : "Ohne Komprimierung senden";
++      case "el": return sticker ? "Αποστολή ως αυτοκόλλητο" : "Αποστολή χωρίς συμπίεση";
++      case "gu": return sticker ? "સ્ટિકર તરીકે મોકલો" : "કમ્પ્રેશન વિના મોકલો";
++      case "iw":
++      case "he": return sticker ? "שליחה כמדבקה" : "שליחה ללא דחיסה";
++      case "hi": return sticker ? "स्टिकर के रूप में भेजें" : "बिना कंप्रेशन के भेजें";
++      case "hu": return sticker ? "Küldés matricaként" : "Küldés tömörítés nélkül";
++      case "in":
++      case "id": return sticker ? "Kirim sebagai stiker" : "Kirim tanpa kompresi";
++      case "ga": return sticker ? "Seol mar ghreamán" : "Seol gan chomhbhrú";
++      case "it": return sticker ? "Invia come sticker" : "Invia senza compressione";
++      case "ja": return sticker ? "ステッカーとして送信" : "圧縮せずに送信";
++      case "kn": return sticker ? "ಸ್ಟಿಕ್ಕರ್ ಆಗಿ ಕಳುಹಿಸಿ" : "ಸಂಕುಚಿಸದೆ ಕಳುಹಿಸಿ";
++      case "kk": return sticker ? "Стикер ретінде жіберу" : "Сығымдамай жіберу";
++      case "km": return sticker ? "ផ្ញើជាស្ទីគ័រ" : "ផ្ញើដោយមិនបង្ហាប់";
++      case "ko": return sticker ? "스티커로 보내기" : "압축 없이 보내기";
++      case "kmr":
++      case "ku": return sticker ? "Wek stîker bişîne" : "Bê pêçandinê bişîne";
++      case "lv": return sticker ? "Sūtīt kā uzlīmi" : "Sūtīt bez saspiešanas";
++      case "lt": return sticker ? "Siųsti kaip lipduką" : "Siųsti neglaudinant";
++      case "ms": return sticker ? "Hantar sebagai pelekat" : "Hantar tanpa pemampatan";
++      case "ml": return sticker ? "സ്റ്റിക്കറായി അയയ്ക്കുക" : "കംപ്രസ് ചെയ്യാതെ അയയ്ക്കുക";
++      case "mt": return sticker ? "Ibgħat bħala stiker" : "Ibgħat mingħajr kompressjoni";
++      case "mr": return sticker ? "स्टिकर म्हणून पाठवा" : "संक्षेपणाशिवाय पाठवा";
++      case "mn": return sticker ? "Стикер болгон илгээх" : "Шахахгүйгээр илгээх";
++      case "ne": return sticker ? "स्टिकरको रूपमा पठाउनुहोस्" : "कम्प्रेस नगरी पठाउनुहोस्";
++      case "no":
++      case "nb": return sticker ? "Send som klistremerke" : "Send uten komprimering";
++      case "or": return sticker ? "ଷ୍ଟିକର୍ ଭାବେ ପଠାନ୍ତୁ" : "ସଙ୍କୋଚନ ବିନା ପଠାନ୍ତୁ";
++      case "fa": return sticker ? "ارسال به‌صورت برچسب" : "ارسال بدون فشرده‌سازی";
++      case "pl": return sticker ? "Wyślij jako naklejkę" : "Wyślij bez kompresji";
++      case "pt": return sticker ? "Enviar como Sticker" : "Enviar sem Compressão";
++      case "ro": return sticker ? "Trimite ca autocolant" : "Trimite fără compresie";
++      case "ru": return sticker ? "Отправить как стикер" : "Отправить без сжатия";
++      case "sr": return sticker ? "Пошаљи као налепницу" : "Пошаљи без компресије";
++      case "sk": return sticker ? "Odoslať ako nálepku" : "Odoslať bez kompresie";
++      case "sl": return sticker ? "Pošlji kot nalepko" : "Pošlji brez stiskanja";
++      case "es": return sticker ? "Enviar como sticker" : "Enviar sin compresión";
++      case "sw": return sticker ? "Tuma kama kibandiko" : "Tuma bila kubana";
++      case "sv": return sticker ? "Skicka som klistermärke" : "Skicka utan komprimering";
++      case "tg": return sticker ? "Ҳамчун стикер фиристодан" : "Бе фишурдан фиристодан";
++      case "ta": return sticker ? "ஸ்டிக்கராக அனுப்பு" : "சுருக்காமல் அனுப்பு";
++      case "te": return sticker ? "స్టిక్కర్‌గా పంపండి" : "కుదించకుండా పంపండి";
++      case "th": return sticker ? "ส่งเป็นสติกเกอร์" : "ส่งโดยไม่บีบอัด";
++      case "tr": return sticker ? "Çıkartma olarak gönder" : "Sıkıştırmadan gönder";
++      case "tk": return sticker ? "Stiker hökmünde iber" : "Gysmazdan iber";
++      case "uk": return sticker ? "Надіслати як наліпку" : "Надіслати без стиснення";
++      case "ur": return sticker ? "اسٹیکر کے طور پر بھیجیں" : "بغیر کمپریشن کے بھیجیں";
++      case "uz": return sticker ? "Stiker sifatida yuborish" : "Siqmasdan yuborish";
++      case "vi": return sticker ? "Gửi dưới dạng nhãn dán" : "Gửi không nén";
++      default: return null;
++    }
++  }
++}
 diff --git a/app/src/main/java/org/thunderdog/challegram/filegen/TdlibFileGenerationManager.java b/app/src/main/java/org/thunderdog/challegram/filegen/TdlibFileGenerationManager.java
-index f7b9fbe..ff6a59f 100644
+index f7b9fbe..a7a568f 100644
 --- a/app/src/main/java/org/thunderdog/challegram/filegen/TdlibFileGenerationManager.java
 +++ b/app/src/main/java/org/thunderdog/challegram/filegen/TdlibFileGenerationManager.java
 @@ -135,6 +135,8 @@ public final class TdlibFileGenerationManager {
      }
    }
  
-+  public static final String GALLERY_STICKER = "gallery-webp-v1:";
++  public static final String GALLERY_STICKER = "gallery-webp-v2:";
 +  private static final int TASK_GALLERY_STICKER = 12;
    private static final int TASK_GENERATE_PHOTO = 0;
    private static final int TASK_GENERATE_THUMB = 1;
@@ -68,7 +227,7 @@ index f7b9fbe..ff6a59f 100644
        task = new SimpleGenerationInfo(generationId, originalPath, destinationPath, conversion);
        targetQueue = queue();
        targetMessage = TASK_GENERATE_AVATAR;
-@@ -1149,6 +1166,56 @@ public final class TdlibFileGenerationManager {
+@@ -1149,6 +1166,62 @@ public final class TdlibFileGenerationManager {
    private static final int COMPRESSION_LEVEL_LESS = 92;
    private static final int COMPRESSION_LEVEL = Device.IS_SAMSUNG ? 92 : 89;
  
@@ -106,20 +265,26 @@ index f7b9fbe..ff6a59f 100644
 +      decoded.setDensity(Bitmap.DENSITY_NONE);
 +      canvas.drawBitmap(decoded, -decoded.getWidth() / 2f, -decoded.getHeight() / 2f,
 +        new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
++      File outFile = new File(info.getDestinationPath());
++      if (Build.VERSION.SDK_INT >= 30 &&
++          writeStickerWebp(result, outFile, Bitmap.CompressFormat.WEBP_LOSSLESS, 100)) return;
 +      Bitmap.CompressFormat format = Build.VERSION.SDK_INT >= 30 ?
 +        Bitmap.CompressFormat.WEBP_LOSSY : Bitmap.CompressFormat.WEBP;
-+      File outFile = new File(info.getDestinationPath());
-+      for (int quality : new int[] {95, 80, 60, 40, 20}) {
-+        try (FileOutputStream out = new FileOutputStream(outFile)) {
-+          if (!result.compress(format, quality, out)) throw new IOException("WebP encoding failed");
-+        }
-+        if (outFile.length() <= 512 * 1024) return;
++      for (int quality = 100; quality >= 0; quality--) {
++        if (writeStickerWebp(result, outFile, format, quality)) return;
 +      }
 +      throw new IOException("Sticker exceeds size limit");
 +    } finally {
 +      decoded.recycle();
 +      if (result != null) result.recycle();
 +    }
++  }
++
++  private static boolean writeStickerWebp (Bitmap bitmap, File file, Bitmap.CompressFormat format, int quality) throws IOException {
++    try (FileOutputStream out = new FileOutputStream(file)) {
++      if (!bitmap.compress(format, quality, out)) throw new IOException("WebP encoding failed");
++    }
++    return file.length() <= 512 * 1024;
 +  }
 +
    private void generateAvatar (SimpleGenerationInfo info) throws Throwable {
@@ -138,6 +303,91 @@ index ed6859d..c350999 100644
      } else {
        return PhotoGenerationInfo.isEmpty(this);
      }
+diff --git a/app/src/main/java/org/thunderdog/challegram/mediaview/MediaViewController.java b/app/src/main/java/org/thunderdog/challegram/mediaview/MediaViewController.java
+index 1f920bb..68a4fec 100644
+--- a/app/src/main/java/org/thunderdog/challegram/mediaview/MediaViewController.java
++++ b/app/src/main/java/org/thunderdog/challegram/mediaview/MediaViewController.java
+@@ -73,6 +73,8 @@ import org.thunderdog.challegram.component.preview.FlingDetector;
+ import org.thunderdog.challegram.component.sticker.TGStickerObj;
+ import org.thunderdog.challegram.config.Config;
+ import org.thunderdog.challegram.core.Lang;
++import org.thunderdog.challegram.core.MediaSendLabels;
++import org.thunderdog.challegram.component.attach.MediaBottomGalleryController;
+ import org.thunderdog.challegram.core.Media;
+ import org.thunderdog.challegram.data.InlineResult;
+ import org.thunderdog.challegram.data.TD;
+@@ -8270,11 +8272,10 @@ public class MediaViewController extends ViewController<MediaViewController.Args
+         }
+         return SEND_MODE_VIDEOS;
+       }
+-    } else {
+-      ImageGalleryFile file = stack.getCurrent().getSourceGalleryFile();
+-      if (file.canSendAsFile()) {
+-        return file.isVideo() ? SEND_MODE_VIDEOS : SEND_MODE_FILES;
+-      }
++    }
++    ImageGalleryFile file = stack.getCurrent().getSourceGalleryFile();
++    if (file != null && file.canSendAsFile()) {
++      return file.isVideo() ? SEND_MODE_VIDEOS : SEND_MODE_FILES;
+     }
+     return SEND_MODE_NONE;
+   }
+@@ -8305,13 +8306,17 @@ public class MediaViewController extends ViewController<MediaViewController.Args
+     }
+ 
+     if (sendDelegate.sendSelectedItems(view, imageFiles, initialSendOptions, disableMarkdown, asFiles, sendDelegate.showCaptionAboveMedia(), sendDelegate.isHideMediaEnabled())) {
+-      forceAnimationType = ANIMATION_TYPE_FADE;
+-      isMediaSent = true;
+-      setUIBlocked(true);
+-      popupView.hideWindow(true);
++      finishGallerySend();
+     }
+   }
+ 
++  private void finishGallerySend () {
++    forceAnimationType = ANIMATION_TYPE_FADE;
++    isMediaSent = true;
++    setUIBlocked(true);
++    popupView.hideWindow(true);
++  }
++
+   private boolean isProfileStack () {
+     return mode == MODE_PROFILE || mode == MODE_CHAT_PROFILE;
+   }
+@@ -9047,12 +9052,28 @@ public class MediaViewController extends ViewController<MediaViewController.Args
+         if (sendAsFile != SEND_MODE_NONE) {
+           boolean onlyVideos = sendAsFile == SEND_MODE_VIDEOS;
+           int count = selectDelegate != null ? selectDelegate.getSelectedMediaCount() : 1;
+-          hapticItems.add(new HapticMenuHelper.MenuItem(R.id.btn_sendAsFile, count <= 1 ? Lang.getString(onlyVideos ? R.string.SendOriginal : R.string.SendAsFile) : Lang.plural(onlyVideos ? R.string.SendXOriginals : R.string.SendAsXFiles, count), R.drawable.baseline_insert_drive_file_24).setOnClickListener((view, parentView, item) -> {
+-            if (view.getId() == R.id.btn_sendAsFile) {
+-              send(sendButton, Td.newSendOptions(), false, true);
++          if (sendDelegate instanceof MediaBottomGalleryController && count <= 1 && !sendDelegate.isHideMediaEnabled()) {
++            ArrayList<ImageFile> selection = selectDelegate.getSelectedMediaItems(false);
++            ImageFile source = selection == null || selection.isEmpty() ?
++              stack.getCurrent().getSourceGalleryFile() : selection.get(0);
++            if (source instanceof ImageGalleryFile) {
++              ((MediaBottomGalleryController) sendDelegate).addStickerAction(sendButton, hapticItems,
++                (ImageGalleryFile) source, this::finishGallerySend);
+             }
+-            return true;
+-          }).bindTutorialFlag(Settings.TUTORIAL_SEND_AS_FILE));
++          }
++          hapticItems.add(new HapticMenuHelper.MenuItem(R.id.btn_sendUncompressed, MediaSendLabels.original(),
++            R.drawable.baseline_insert_drive_file_24).setOnClickListener((view, parent, item) -> {
++              send(sendButton, Td.newSendOptions(), false, true);
++              return true;
++            }).bindTutorialFlag(Settings.TUTORIAL_SEND_AS_FILE));
++          if (!onlyVideos) {
++            hapticItems.add(new HapticMenuHelper.MenuItem(R.id.btn_sendAsFile,
++              count <= 1 ? Lang.getString(R.string.SendAsFile) : Lang.plural(R.string.SendAsXFiles, count),
++              R.drawable.baseline_insert_drive_file_24).setOnClickListener((view, parent, item) -> {
++                send(sendButton, Td.newSendOptions(), false, true);
++                return true;
++              }));
++          }
+         }
+         if (chat != null && chat.messageSenderId != null) {
+           hapticItems.add(0, MediaLayout.createHapticSenderItem(tdlib, chat).setOnClickListener((view, parentView, item) -> {
 diff --git a/app/src/main/java/org/thunderdog/challegram/ui/MessagesController.java b/app/src/main/java/org/thunderdog/challegram/ui/MessagesController.java
 index b005d29..c1670d0 100644
 --- a/app/src/main/java/org/thunderdog/challegram/ui/MessagesController.java
@@ -246,26 +496,26 @@ index b005d29..c1670d0 100644
            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
              MediaMetadataRetriever retriever = null;
 diff --git a/app/src/main/res/values/ids.xml b/app/src/main/res/values/ids.xml
-index b0c88b6..59c227b 100644
+index b0c88b6..ae1e640 100644
 --- a/app/src/main/res/values/ids.xml
 +++ b/app/src/main/res/values/ids.xml
-@@ -791,6 +791,7 @@
+@@ -791,6 +791,8 @@
    <item type="id" name="btn_openSendersMenu" />
    <item type="id" name="btn_setMsgSender" />
    <item type="id" name="btn_sendNoSound" />
 +  <item type="id" name="btn_sendGallerySticker" />
++  <item type="id" name="btn_sendUncompressed" />
    <item type="id" name="btn_sendAsFile" />
    <item type="id" name="btn_foregroundSync" />
  
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index f97b571..b476901 100644
+index f97b571..319bcdc 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
-@@ -4587,6 +4587,8 @@
+@@ -4587,6 +4587,7 @@
    <string name="SendAsXFiles_one">Send as %1$s file</string>
    <string name="SendAsXFiles_other">Send as %1$s files</string>
  
-+  <string name="SendGallerySticker">Send as sticker</string>
 +  <string name="OriginalVideoReadError">Could not read the original video.</string>
    <string name="SendOriginal">Send original</string>
    <string name="SendXOriginals_one">Send %1$s original</string>

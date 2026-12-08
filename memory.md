@@ -24,3 +24,13 @@ A aba Actions registra o resultado de cada tentativa. Para testar em aparelho, c
 ## Primeira compilação confirmada
 
 A execução inicial parou em `tput` durante o setup do Rust. O workflow passou a definir `TERM=xterm` e liberar espaço no runner temporário para as dependências nativas. A [execução 48040415814](https://github.com/mrlagged/Toolgram/actions/runs/48040415814), no commit `7364ab47`, compilou com sucesso, verificou a assinatura via apksigner e publicou o [artefato ARM64](https://github.com/mrlagged/Toolgram/actions/runs/48040415814/artifacts/16158199089) com o APK e SHA256SUMS. Os testes de envio e recepção em aparelho continuam pendentes.
+
+## Toolgram 0.1.0
+
+O primeiro APK foi instalado e o usuário confirmou o envio de vídeo original e de uma imagem grande como figurinha. Esta revisão troca o ícone de arquivo pelo de sticker e disponibiliza a mesma ação na galeria e no visualizador aberto pela galeria. A opção de sticker exige uma única imagem compatível. O envio sem compressão usa o documento original para fotos e uma mensagem de vídeo original para vídeos.
+
+MediaSendLabels resolve os dois textos pelo idioma ativo do aplicativo, com variantes para os idiomas listados no catálogo Android X e fallback para o idioma-base. Em português, os nomes são **Enviar como Sticker** e **Enviar sem Compressão**.
+
+No Android 11 ou superior, a geração da figurinha testa primeiro WebP sem perdas. Quando o arquivo ultrapassa 512 KiB, testa WebP com perdas a partir da qualidade 100 e reduz um ponto por tentativa até caber. Em versões anteriores usa o codificador WebP disponível no Android, também começando em 100. O limite de resolução permanece em 512 px. Imagens simples podem atingir sua melhor qualidade usando bem menos bytes.
+
+O README e a seção About apresentam o Toolgram. A primeira release pública distribui o APK de depuração ARM64 e seu SHA-256. O GitHub Actions compara o certificado do APK com o do primeiro build testado.
