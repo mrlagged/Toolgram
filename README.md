@@ -1,8 +1,10 @@
 # Toolgram
 
-![Toolgram](/images/feature.png)
+- **Copiar ID:** abra o perfil de um usuário, toque nos três pontos e selecione **ID** para copiar apenas o número.
+- **Enviar sem compressão:** envie fotos e vídeos na qualidade original.
+- **Enviar como sticker:** transforme uma imagem da galeria em figurinha, preservando a resolução, a proporção e a transparência.
 
-Cliente independente do Telegram para Android. Envie vídeos na qualidade original e transforme imagens da galeria em stickers com transparência. Segure o botão de envio na galeria ou na prévia da mídia para escolher como enviar.
+Para ver as opções de envio, mantenha pressionado o botão de enviar na galeria ou na prévia.
 
-[Baixar o APK](https://github.com/mrlagged/Toolgram/releases/latest) · [Histórico do projeto](memory.md) · [Licença GPL-3.0](LICENSE)
+[Baixar APK para Android ARM64](https://github.com/mrlagged/Toolgram/releases/latest) · [Licença GPL-3.0](LICENSE)
 
